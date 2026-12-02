@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KaleKit dependency graph</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f4f0e6;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #d6d0c4;
+      --panel: #fffdf8;
+      --blue: #2563eb;
+      --yellow: #eab308;
+      --red: #dc2626;
+      --structure: #1e293b;
+      --algorithm: #5b21b6;
+      --edge: #a8a29e;
+      --hot: #1c1917;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 16px 22px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .banner {
+      margin: 0;
+      max-width: 78rem;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      margin-top: 12px;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 18px;
+      height: 14px;
+      border: 2px solid var(--structure);
+      background: var(--paper);
+    }
+
+    .swatch.t1 { background: var(--blue); }
+    .swatch.t2 { background: var(--yellow); }
+    .swatch.t3 { background: var(--red); }
+    .swatch.algo {
+      border: 3px solid var(--algorithm);
+      border-radius: 8px;
+    }
+
+    main {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+    }
+
+    #stage {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      background:
+        linear-gradient(var(--paper), var(--paper));
+    }
+
+    .toolbar {
+      position: absolute;
+      z-index: 2;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+
+    button, input {
+      font: inherit;
+      color: var(--ink);
+    }
+
+    .toolbar button, #panel-close, .jump {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+
+    .toolbar button:hover, #panel-close:hover, .jump:hover {
+      border-color: var(--ink);
+    }
+
+    .toolbar label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+
+    .toolbar input {
+      border: 0;
+      background: transparent;
+      width: 180px;
+      outline: none;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 13px;
+    }
+
+    #match-count {
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 4.5rem;
+    }
+
+    #viewport {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #viewport.is-dragging { cursor: grabbing; }
+
+    #viewport svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .edge {
+      fill: none;
+      stroke: var(--edge);
+      stroke-width: 1.25;
+      marker-end: url(#arrow);
+    }
+
+    .edge.is-hot {
+      stroke: var(--hot);
+      stroke-width: 2.2;
+      marker-end: url(#arrow-hot);
+    }
+
+    .edge.is-dim { opacity: 0.12; }
+
+    .node { cursor: pointer; }
+
+    .node rect.structure {
+      fill: var(--blue);
+      stroke: var(--structure);
+      stroke-width: 2;
+    }
+
+    .node rect.algorithm {
+      stroke: var(--algorithm);
+      stroke-width: 3.5;
+    }
+
+    .node.tier-1 rect { fill: var(--blue); }
+    .node.tier-2 rect { fill: var(--yellow); }
+    .node.tier-3 rect { fill: var(--red); }
+
+    .node.tier-1 text, .node.tier-3 text { fill: #fff; }
+    .node.tier-2 text { fill: #1c1917; }
+
+    .node text {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    .node.is-hot rect { stroke-width: 5; }
+    .node.is-dim { opacity: 0.24; }
+
+    #tooltip {
+      position: fixed;
+      z-index: 5;
+      max-width: 280px;
+      padding: 8px 10px;
+      background: #1c1917;
+      color: #faf7f2;
+      border-radius: 4px;
+      pointer-events: none;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    #tooltip[hidden] { display: none; }
+
+    #tooltip strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    #tooltip .meta {
+      color: #d6d3d1;
+      margin-bottom: 4px;
+    }
+
+    #panel {
+      width: 360px;
+      flex: none;
+      overflow: auto;
+      background: var(--panel);
+      border-left: 1px solid var(--line);
+      padding: 16px 16px 28px;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+
+    #panel-empty {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    #panel h2 {
+      font-family: "Iowan Old Style", Palatino, Georgia, serif;
+      font-size: 22px;
+      font-weight: 600;
+      margin: 8px 0 8px;
+      letter-spacing: -0.02em;
+    }
+
+    #panel-close { float: right; }
+
+    .badges { display: flex; gap: 6px; clear: both; }
+
+    .badge {
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 2px 8px;
+    }
+
+    #panel-summary, #panel-description, .field p {
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    #panel-summary { font-weight: 600; }
+
+    .field h3 {
+      margin: 16px 0 4px;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .field p { margin: 0; }
+
+    .jumps { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .jump { font-size: 12px; text-align: left; }
+
+    #errors {
+      margin: 24px;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+
+    #errors li { margin: 6px 0; }
+
+    @media (max-width: 800px) {
+      main { flex-direction: column; height: auto; min-height: calc(100% - 150px); }
+      #stage { min-height: 70vh; }
+      #panel { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>KaleKit dependency graph</h1>
+    <p class="banner" id="banner">Loading the hierarchy…</p>
+    <div class="legend" aria-label="Legend">
+      <span><i class="swatch t1"></i> Tier 1, elementary</span>
+      <span><i class="swatch t2"></i> Tier 2, algorithms course</span>
+      <span><i class="swatch t3"></i> Tier 3, advanced</span>
+      <span><i class="swatch"></i> Structure, square dark border</span>
+      <span><i class="swatch algo"></i> Algorithm, rounded violet border</span>
+      <span>Arrow points from parent to child. Roots are on the left.</span>
+    </div>
+  </header>
+  <main>
+    <div id="stage">
+      <div class="toolbar">
+        <button type="button" id="fit">Fit</button>
+        <label>Find <input id="search" type="search" placeholder="Name or id" autocomplete="off"></label>
+        <span id="match-count"></span>
+      </div>
+      <div id="viewport">
+        <svg id="svg" role="img" aria-label="Dependency flowchart">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#a8a29e"></path>
+            </marker>
+            <marker id="arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#1c1917"></path>
+            </marker>
+          </defs>
+          <g id="world"></g>
+        </svg>
+      </div>
+    </div>
+    <aside id="panel" aria-live="polite">
+      <div id="panel-empty">Select a node. The panel keeps the description, the Python status, and the benchmark baseline.</div>
+      <div id="panel-body" hidden>
+        <button type="button" id="panel-close">Close</button>
+        <div class="badges">
+          <span class="badge" id="panel-tier"></span>
+          <span class="badge" id="panel-kind"></span>
+          <span class="badge" id="panel-python"></span>
+        </div>
+        <h2 id="panel-name"></h2>
+        <p id="panel-summary"></p>
+        <p id="panel-description"></p>
+        <div class="field">
+          <h3>Python</h3>
+          <p id="panel-python-detail"></p>
+        </div>
+        <div class="field">
+          <h3>Benchmark baseline</h3>
+          <p id="panel-baseline"></p>
+        </div>
+        <div class="field">
+          <h3>Parents</h3>
+          <div class="jumps" id="panel-parents"></div>
+        </div>
+        <div class="field">
+          <h3>Children</h3>
+          <div class="jumps" id="panel-children"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+  <div id="tooltip" hidden></div>
+  <script src="graph.js"></script>
+  <script>
+    const TIER_NAME = { 1: "Tier 1, elementary", 2: "Tier 2, algorithms course", 3: "Tier 3, advanced" };
+    const KIND_NAME = { structure: "Structure", algorithm: "Algorithm" };
+    const PYTHON_NAME = {
+      "built-in": "Built-in",
+      stdlib: "Standard library",
+      partial: "Partial",
+      absent: "Absent"
+    };
+
+    const banner = document.getElementById("banner");
+    const viewport = document.getElementById("viewport");
+    const world = document.getElementById("world");
+    const tooltip = document.getElementById("tooltip");
+    const panelEmpty = document.getElementById("panel-empty");
+    const panelBody = document.getElementById("panel-body");
+
+    function fail(errors) {
+      banner.textContent = "The hierarchy cannot be drawn until these are fixed in docs/graph.js.";
+      viewport.innerHTML = "";
+      const list = document.createElement("ol");
+      list.id = "errors";
+      errors.forEach((message) => {
+        const item = document.createElement("li");
+        item.textContent = message;
+        list.appendChild(item);
+      });
+      viewport.appendChild(list);
+    }
+
+    function validate(data) {
+      const errors = [];
+      if (!data || !Array.isArray(data.nodes)) {
+        return ["window.KALEKIT_GRAPH.nodes is missing. docs/graph.js did not load."];
+      }
+      const seen = new Set();
+      data.nodes.forEach((node) => {
+        if (!node || typeof node.id !== "string") {
+          errors.push("A node is missing an id.");
+          return;
+        }
+        if (seen.has(node.id)) errors.push(node.id + " is duplicated.");
+        seen.add(node.id);
+        if (node.kind !== "structure" && node.kind !== "algorithm") {
+          errors.push(node.id + " has kind " + node.kind + ".");
+        }
+        if (node.tier !== 1 && node.tier !== 2 && node.tier !== 3) {
+          errors.push(node.id + " has tier " + node.tier + ".");
+        }
+        if (!PYTHON_NAME[node.python]) errors.push(node.id + " has python status " + node.python + ".");
+        ["name", "summary", "description", "pythonDetail", "baseline"].forEach((field) => {
+          if (typeof node[field] !== "string" || !node[field].trim()) {
+            errors.push(node.id + " is missing " + field + ".");
+          }
+        });
+        if (!Array.isArray(node.parents)) errors.push(node.id + " has no parents array.");
+      });
+      const byId = new Map(data.nodes.filter((node) => node && node.id).map((node) => [node.id, node]));
+      data.nodes.forEach((node) => {
+        (node.parents || []).forEach((parent) => {
+          if (!byId.has(parent)) errors.push(node.id + " lists unknown parent " + parent + ".");
+          if (parent === node.id) errors.push(node.id + " lists itself as a parent.");
+        });
+      });
+      if (errors.length) return errors;
+
+      const color = new Map();
+      const stack = [];
+      function visit(id) {
+        color.set(id, 1);
+        stack.push(id);
+        for (const parent of byId.get(id).parents) {
+          if (color.get(parent) === 1) {
+            const cycle = stack.slice(stack.indexOf(parent)).concat(parent);
+            errors.push("Cycle: " + cycle.join(" → "));
+            return;
+          }
+          if (!color.get(parent)) visit(parent);
+        }
+        stack.pop();
+        color.set(id, 2);
+      }
+      data.nodes.forEach((node) => {
+        if (!color.get(node.id)) visit(node.id);
+      });
+      return errors;
+    }
+
+    function labelLines(name) {
+      if (name.length <= 28) return [name];
+      const mid = Math.floor(name.length / 2);
+      let split = name.lastIndexOf(" ", mid + 8);
+      if (split < 6) split = name.indexOf(" ");
+      if (split <= 0) return [name];
+      return [name.slice(0, split), name.slice(split + 1)];
+    }
+
+    function layout(nodes) {
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const children = new Map(nodes.map((node) => [node.id, []]));
+      nodes.forEach((node) => {
+        node.parents.forEach((parent) => children.get(parent).push(node.id));
+      });
+
+      const rank = new Map();
+      function rankOf(id) {
+        if (rank.has(id)) return rank.get(id);
+        let value = 0;
+        byId.get(id).parents.forEach((parent) => {
+          value = Math.max(value, rankOf(parent) + 1);
+        });
+        rank.set(id, value);
+        return value;
+      }
+      nodes.forEach((node) => rankOf(node.id));
+
+      const columnCount = Math.max(...rank.values()) + 1;
+      const columns = Array.from({ length: columnCount }, () => []);
+      nodes.forEach((node) => columns[rank.get(node.id)].push(node));
+      columns.forEach((column) => column.sort((a, b) => a.name.localeCompare(b.name)));
+
+      function indexes() {
+        const map = new Map();
+        columns.forEach((column) => column.forEach((node, index) => map.set(node.id, index)));
+        return map;
+      }
+
+      for (let sweep = 0; sweep < 8; sweep += 1) {
+        const index = indexes();
+        const forward = sweep % 2 === 0;
+        const order = forward ? columns.map((_, i) => i) : columns.map((_, i) => columns.length - 1 - i);
+        order.forEach((columnIndex) => {
+          const scored = columns[columnIndex].map((node, place) => {
+            const neighbors = forward ? node.parents : children.get(node.id);
+            const places = neighbors.map((id) => index.get(id)).filter((value) => value !== undefined);
+            const bary = places.length ? places.reduce((sum, value) => sum + value, 0) / places.length : place;
+            return { node, bary, place };
+          });
+          scored.sort((a, b) => a.bary - b.bary || a.place - b.place);
+          columns[columnIndex] = scored.map((item) => item.node);
+        });
+      }
+
+      const nodeWidth = 220;
+      const nodeHeight = 46;
+      const innerGapX = 12;
+      const innerGapY = 10;
+      const bandGapX = 64;
+      const rowsPerBand = 12;
+      const pad = 28;
+      const positions = new Map();
+      let cursor = pad;
+      columns.forEach((column) => {
+        const subcolumns = Math.max(1, Math.ceil(column.length / rowsPerBand));
+        const bandRows = Math.min(rowsPerBand, column.length);
+        const bandHeight = bandRows * nodeHeight + Math.max(0, bandRows - 1) * innerGapY;
+        const fullHeight = rowsPerBand * nodeHeight + (rowsPerBand - 1) * innerGapY;
+        const offset = (fullHeight - bandHeight) / 2;
+        column.forEach((node, place) => {
+          const sub = Math.floor(place / rowsPerBand);
+          const row = place % rowsPerBand;
+          positions.set(node.id, {
+            x: cursor + sub * (nodeWidth + innerGapX),
+            y: pad + offset + row * (nodeHeight + innerGapY),
+            w: nodeWidth,
+            h: nodeHeight
+          });
+        });
+        cursor += subcolumns * nodeWidth + Math.max(0, subcolumns - 1) * innerGapX + bandGapX;
+      });
+
+      return {
+        byId,
+        children,
+        positions,
+        width: cursor - bandGapX + pad,
+        height: pad * 2 + rowsPerBand * nodeHeight + (rowsPerBand - 1) * innerGapY
+      };
+    }
+
+    const data = window.KALEKIT_GRAPH;
+    const errors = validate(data);
+    if (errors.length) {
+      fail(errors);
+    } else {
+      banner.textContent = data.edgeContract;
+      const model = layout(data.nodes);
+      const nodeElements = new Map();
+      const edgeElements = [];
+
+      const edgeLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      const nodeLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      world.appendChild(edgeLayer);
+      world.appendChild(nodeLayer);
+
+      data.nodes.forEach((node) => {
+        node.parents.forEach((parent) => {
+          const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          path.setAttribute("class", "edge");
+          const from = model.positions.get(parent);
+          const to = model.positions.get(node.id);
+          const x1 = from.x + from.w;
+          const y1 = from.y + from.h / 2;
+          const x2 = to.x;
+          const y2 = to.y + to.h / 2;
+          const bend = Math.max(40, (x2 - x1) / 2);
+          path.setAttribute("d", "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2);
+          edgeLayer.appendChild(path);
+          edgeElements.push({ from: parent, to: node.id, el: path });
+        });
+      });
+
+      data.nodes.forEach((node) => {
+        const box = model.positions.get(node.id);
+        const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        group.setAttribute("class", "node tier-" + node.tier);
+        group.dataset.id = node.id;
+        group.setAttribute("role", "button");
+        group.setAttribute("tabindex", "0");
+        group.setAttribute("aria-label", node.name);
+
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", box.x);
+        rect.setAttribute("y", box.y);
+        rect.setAttribute("width", box.w);
+        rect.setAttribute("height", box.h);
+        rect.setAttribute("class", node.kind);
+        rect.setAttribute("rx", node.kind === "algorithm" ? "18" : "3");
+        group.appendChild(rect);
+
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("text-anchor", "middle");
+        const lines = labelLines(node.name);
+        lines.forEach((line, index) => {
+          const span = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+          span.setAttribute("x", box.x + box.w / 2);
+          const y = lines.length === 1 ? box.y + box.h / 2 : box.y + box.h / 2 + (index === 0 ? -8 : 9);
+          span.setAttribute("y", y);
+          span.textContent = line;
+          text.appendChild(span);
+        });
+        if (lines.length === 1) text.setAttribute("dominant-baseline", "middle");
+        group.appendChild(text);
+
+        group.addEventListener("pointerenter", (event) => {
+          hovered = node.id;
+          placeTooltip(event.clientX, event.clientY, node);
+          applyVisual();
+        });
+        group.addEventListener("pointermove", (event) => {
+          if (hovered === node.id) placeTooltip(event.clientX, event.clientY, node);
+        });
+        group.addEventListener("pointerleave", () => {
+          hovered = null;
+          tooltip.hidden = true;
+          applyVisual();
+        });
+        group.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            select(node.id);
+          }
+        });
+        nodeLayer.appendChild(group);
+        nodeElements.set(node.id, group);
+      });
+
+      let panX = 0;
+      let panY = 0;
+      let zoom = 1;
+      let hovered = null;
+      let selected = null;
+      let query = "";
+      let drag = null;
+
+      function applyTransform() {
+        world.setAttribute("transform", "translate(" + panX + " " + panY + ") scale(" + zoom + ")");
+      }
+
+      function fit() {
+        const width = viewport.clientWidth;
+        const height = viewport.clientHeight;
+        const margin = 48;
+        zoom = Math.min((width - margin) / model.width, (height - margin) / model.height, 1.15);
+        zoom = Math.max(zoom, 0.05);
+        panX = (width - model.width * zoom) / 2;
+        panY = (height - model.height * zoom) / 2;
+        applyTransform();
+      }
+
+      function placeTooltip(clientX, clientY, node) {
+        tooltip.hidden = false;
+        tooltip.innerHTML = "";
+        const title = document.createElement("strong");
+        title.textContent = node.name;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = TIER_NAME[node.tier] + " · " + KIND_NAME[node.kind];
+        const summary = document.createElement("div");
+        summary.textContent = node.summary;
+        tooltip.append(title, meta, summary);
+        const pad = 14;
+        let left = clientX + 14;
+        let top = clientY + 18;
+        tooltip.style.left = left + "px";
+        tooltip.style.top = top + "px";
+        const bounds = tooltip.getBoundingClientRect();
+        if (left + bounds.width > window.innerWidth - pad) left = clientX - bounds.width - 12;
+        if (top + bounds.height > window.innerHeight - pad) top = clientY - bounds.height - 12;
+        tooltip.style.left = Math.max(pad, left) + "px";
+        tooltip.style.top = Math.max(pad, top) + "px";
+      }
+
+      function focusSet(id) {
+        const set = new Set([id]);
+        model.byId.get(id).parents.forEach((parent) => set.add(parent));
+        model.children.get(id).forEach((child) => set.add(child));
+        return set;
+      }
+
+      function applyVisual() {
+        const focus = hovered || selected;
+        const related = focus ? focusSet(focus) : null;
+        const needle = query.trim().toLowerCase();
+        let matches = 0;
+        data.nodes.forEach((node) => {
+          const hit = !needle || node.name.toLowerCase().includes(needle) || node.id.includes(needle);
+          if (needle && hit) matches += 1;
+          const focused = Boolean(related && related.has(node.id));
+          const dim = needle ? !hit && !focused : Boolean(related) && !focused;
+          const element = nodeElements.get(node.id);
+          element.classList.toggle("is-dim", dim);
+          element.classList.toggle("is-hot", focus === node.id);
+        });
+        edgeElements.forEach((edge) => {
+          const hot = Boolean(related && (edge.from === focus || edge.to === focus) && related.has(edge.from) && related.has(edge.to));
+          edge.el.classList.toggle("is-hot", hot);
+          edge.el.classList.toggle("is-dim", Boolean(related) && !hot);
+        });
+        document.getElementById("match-count").textContent = needle ? matches + " match" + (matches === 1 ? "" : "es") : "";
+      }
+
+      function jumpList(container, ids) {
+        container.innerHTML = "";
+        if (!ids.length) {
+          const none = document.createElement("p");
+          none.textContent = "None.";
+          container.appendChild(none);
+          return;
+        }
+        ids.slice().sort((a, b) => model.byId.get(a).name.localeCompare(model.byId.get(b).name)).forEach((id) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "jump";
+          button.textContent = model.byId.get(id).name;
+          button.addEventListener("click", () => select(id, true));
+          container.appendChild(button);
+        });
+      }
+
+      function reveal(id) {
+        const box = model.positions.get(id);
+        const cx = (box.x + box.w / 2) * zoom + panX;
+        const cy = (box.y + box.h / 2) * zoom + panY;
+        const width = viewport.clientWidth;
+        const height = viewport.clientHeight;
+        if (cx < 24 || cy < 24 || cx > width - 24 || cy > height - 24) {
+          panX = width / 2 - (box.x + box.w / 2) * zoom;
+          panY = height / 2 - (box.y + box.h / 2) * zoom;
+          applyTransform();
+        }
+      }
+
+      function select(id, fromPanel) {
+        selected = id;
+        const node = model.byId.get(id);
+        panelEmpty.hidden = true;
+        panelBody.hidden = false;
+        document.getElementById("panel-name").textContent = node.name;
+        document.getElementById("panel-tier").textContent = TIER_NAME[node.tier];
+        document.getElementById("panel-kind").textContent = KIND_NAME[node.kind];
+        document.getElementById("panel-python").textContent = PYTHON_NAME[node.python];
+        document.getElementById("panel-summary").textContent = node.summary;
+        document.getElementById("panel-description").textContent = node.description;
+        document.getElementById("panel-python-detail").textContent = node.pythonDetail;
+        document.getElementById("panel-baseline").textContent = node.baseline;
+        jumpList(document.getElementById("panel-parents"), node.parents);
+        jumpList(document.getElementById("panel-children"), model.children.get(id));
+        applyVisual();
+        if (fromPanel) reveal(id);
+      }
+
+      function clearSelection() {
+        selected = null;
+        panelBody.hidden = true;
+        panelEmpty.hidden = false;
+        applyVisual();
+      }
+
+      document.getElementById("panel-close").addEventListener("click", clearSelection);
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") clearSelection();
+      });
+      document.getElementById("fit").addEventListener("click", fit);
+      document.getElementById("search").addEventListener("input", (event) => {
+        query = event.target.value;
+        applyVisual();
+      });
+
+      viewport.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        const node = event.target.closest(".node");
+        drag = {
+          x: event.clientX,
+          y: event.clientY,
+          panX,
+          panY,
+          moved: false,
+          id: node ? node.dataset.id : null
+        };
+        viewport.classList.add("is-dragging");
+        viewport.setPointerCapture(event.pointerId);
+      });
+      viewport.addEventListener("pointermove", (event) => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (Math.hypot(dx, dy) > 4) drag.moved = true;
+        if (drag.moved) {
+          panX = drag.panX + dx;
+          panY = drag.panY + dy;
+          applyTransform();
+        }
+      });
+      viewport.addEventListener("pointerup", () => {
+        if (drag && !drag.moved && drag.id) select(drag.id, false);
+        drag = null;
+        viewport.classList.remove("is-dragging");
+      });
+      viewport.addEventListener("pointercancel", () => {
+        drag = null;
+        viewport.classList.remove("is-dragging");
+      });
+      viewport.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        const rect = viewport.getBoundingClientRect();
+        const mx = event.clientX - rect.left;
+        const my = event.clientY - rect.top;
+        const next = Math.min(2.6, Math.max(0.06, zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08)));
+        const worldX = (mx - panX) / zoom;
+        const worldY = (my - panY) / zoom;
+        zoom = next;
+        panX = mx - worldX * zoom;
+        panY = my - worldY * zoom;
+        applyTransform();
+      }, { passive: false });
+
+      zoom = 1;
+      panX = 16;
+      panY = 52;
+      applyTransform();
+      applyVisual();
+      window.addEventListener("resize", () => {
+        if (zoom === 0) fit();
+      });
+    }
+  </script>
+</body>
+</html>
